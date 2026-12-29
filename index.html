@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LeetCode Contest Tracker</title>
+<style>
+  :root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--txt:#e6e6e6;--mut:#8a93a6;--ok:#2ecc71;--help:#f1c40f;--no:#e74c3c;--star:#ffb400;--acc:#ffa116}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+  header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 20px;z-index:5}
+  h1{margin:0 0 10px;font-size:20px}h1 span{color:var(--acc)}
+  .stats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-width:110px}
+  .stat b{display:block;font-size:20px}.stat small{color:var(--mut)}
+  .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--acc)}
+  .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  button,select,input[type=search]{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:13px;cursor:pointer}
+  button.on{border-color:var(--acc);color:var(--acc)}
+  main{padding:16px 20px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:middle}
+  th{color:var(--mut);font-weight:600;position:sticky;top:0}
+  tr.done td:first-child{border-left:3px solid var(--ok)}
+  a{color:var(--acc);text-decoration:none}
+  .q{width:34px;height:30px;padding:0;font-weight:700}
+  .q[data-s="1"]{background:var(--ok);color:#000;border-color:var(--ok)}
+  .q[data-s="2"]{background:var(--help);color:#000;border-color:var(--help)}
+  .q[data-s="3"]{background:var(--no);color:#fff;border-color:var(--no)}
+  .st{background:none;border:none;font-size:18px;color:var(--mut);padding:0 4px}
+  .st.on{color:var(--star)}
+  .qs{display:inline-flex;align-items:center;margin-right:6px}
+  input.note{width:100%;background:transparent;border:1px solid transparent;color:var(--txt);padding:4px}
+  input.note:focus{border-color:var(--line);outline:none}
+  .legend{color:var(--mut);font-size:12px;margin-top:8px}
+  .legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>LeetCode <span>Weekly Contest</span> Tracker</h1>
+  <div class="stats" id="stats"></div>
+  <div class="tools">
+    <button data-f="all" class="on">All</button>
+    <button data-f="todo">Not done</button>
+    <button data-f="done">Done</button>
+    <button data-f="star">⭐ Starred</button>
+    <input type="search" id="search" placeholder="Search # or note">
+    <select id="order"><option value="asc">Oldest first</option><option value="desc">Newest first</option></select>
+    <button id="next">▶ Next contest to do</button>
+    <button id="export">⬇ Backup</button>
+    <button id="importBtn">⬆ Restore</button>
+    <input type="file" id="import" accept=".json" hidden>
+    <button id="ghBtn">⚙ Connect GitHub</button>
+    <button id="ghPullBtn">☁ Load from GitHub</button>
+    <small id="ghs" style="color:var(--mut)"></small>
+  </div>
+  <div class="legend">Click Q box to cycle:
+    <span style="background:var(--ok)"></span>Solved
+    <span style="background:var(--help)"></span>Solved with help
+    <span style="background:var(--no)"></span>Not solved
+    &nbsp;·&nbsp; ☆ next to a Q = solve it again
+  </div>
+</header>
+<main><table><thead><tr>
+  <th>#</th><th>Contest</th><th>Date</th><th>Done</th><th>Questions (Q1–Q4)</th><th>Solved</th><th>Notes</th>
+</tr></thead><tbody id="rows"></tbody></table></main>
+
+<script>
+const KEY = 'lc-contest-tracker-v1';
+const START = 250, START_DATE = new Date('2021-07-18T00:00:00'); // Weekly Contest 250
+const WEEK = 7 * 864e5;
+const data = JSON.parse(localStorage.getItem(KEY) || '{}');
+const save = () => localStorage.setItem(KEY, JSON.stringify(data));
+const get = n => data[n] ??= { done: false, q: [0,0,0,0], star: [false,false,false,false], note: '' };
+let filter = 'all';
+
+// Contests from 250 up to the latest Sunday that already happened
+const last = START + Math.floor((Date.now() - START_DATE) / WEEK);
+const contests = [];
+for (let n = START; n <= last; n++) contests.push({ n, date: new Date(START_DATE.getTime() + (n - START) * WEEK) });
+
+function stats() {
+  let done = 0, solved = 0, help = 0, stars = 0;
+  for (const { n } of contests) {
+    const d = data[n]; if (!d) continue;
+    if (d.done) done++;
+    solved += d.q.filter(s => s === 1).length;
+    help += d.q.filter(s => s === 2).length;
+    stars += d.star.filter(Boolean).length;
+  }
+  const total = contests.length, pct = (done / total * 100).toFixed(1);
+  document.getElementById('stats').innerHTML = `
+    <div class="stat"><b>${done}/${total}</b><small>Contests done (${pct}%)</small><div class="bar"><i style="width:${pct}%"></i></div></div>
+    <div class="stat"><b>${solved}</b><small>Solved alone</small></div>
+    <div class="stat"><b>${help}</b><small>Solved with help</small></div>
+    <div class="stat"><b>${solved + help}/${total * 4}</b><small>Total questions</small></div>
+    <div class="stat"><b>⭐ ${stars}</b><small>Starred to redo</small></div>`;
+}
+
+function render() {
+  const s = document.getElementById('search').value.trim().toLowerCase();
+  const list = document.getElementById('order').value === 'desc' ? [...contests].reverse() : contests;
+  const rows = list.filter(({ n }) => {
+    const d = data[n];
+    if (filter === 'done' && !d?.done) return false;
+    if (filter === 'todo' && d?.done) return false;
+    if (filter === 'star' && !d?.star.some(Boolean)) return false;
+    return !s || String(n).includes(s) || (d?.note || '').toLowerCase().includes(s);
+  }).map(({ n, date }) => {
+    const d = data[n] || { done: false, q: [0,0,0,0], star: [false,false,false,false], note: '' };
+    const qs = d.q.map((st, i) => `<span class="qs">
+      <button class="q" data-n="${n}" data-i="${i}" data-s="${st}">Q${i+1}</button>
+      <button class="st ${d.star[i] ? 'on' : ''}" data-n="${n}" data-star="${i}">${d.star[i] ? '★' : '☆'}</button></span>`).join('');
+    const cnt = d.q.filter(x => x === 1 || x === 2).length;
+    return `<tr id="c${n}" class="${d.done ? 'done' : ''}">
+      <td>${n}</td>
+      <td><a href="https://leetcode.com/contest/weekly-contest-${n}/" target="_blank" rel="noopener">Weekly Contest ${n}</a></td>
+      <td>${date.toISOString().slice(0,10)}</td>
+      <td><input type="checkbox" data-n="${n}" data-done ${d.done ? 'checked' : ''}></td>
+      <td>${qs}</td><td>${cnt}/4</td>
+      <td><input class="note" data-n="${n}" value="${(d.note || '').replace(/"/g,'&quot;')}" placeholder="topics, mistakes..."></td></tr>`;
+  });
+  document.getElementById('rows').innerHTML = rows.join('');
+  stats();
+}
+
+// ---- GitHub sync: each change becomes a commit to progress.json in your repo ----
+const GH_KEY = 'lc-gh-config';
+let gh = JSON.parse(localStorage.getItem(GH_KEY) || 'null'), pending = [], timer;
+const ghStatus = t => document.getElementById('ghs').textContent = t;
+const b64e = s => btoa(unescape(encodeURIComponent(s)));
+const b64d = s => decodeURIComponent(escape(atob(s.replace(/\n/g, ''))));
+async function ghApi(method, body) {
+  const r = await fetch(`https://api.github.com/repos/${gh.repo}/contents/${gh.path}`, {
+    method, cache: 'no-store', body: body && JSON.stringify(body),
+    headers: { Authorization: `Bearer ${gh.token}`, Accept: 'application/vnd.github+json' } });
+  if (r.status === 404 && method === 'GET') return null;
+  if (!r.ok) throw new Error(`${r.status} ${(await r.json().catch(() => ({}))).message || ''}`);
+  return r.json();
+}
+async function ghPush() {
+  if (!gh || !pending.length) return;
+  const msgs = pending; pending = [];
+  const message = msgs.length === 1 ? msgs[0] : `${msgs.length} updates: ${msgs.slice(0, 6).join('; ')}`;
+  ghStatus('☁ Saving to GitHub...');
+  try {
+    const cur = await ghApi('GET');
+    await ghApi('PUT', { message, content: b64e(JSON.stringify(data, null, 1)), sha: cur?.sha });
+    ghStatus('☁ Saved to GitHub ' + new Date().toLocaleTimeString());
+  } catch (e) { pending = msgs.concat(pending); ghStatus('⚠ GitHub: ' + e.message); }
+}
+async function ghPull() {
+  const cur = await ghApi('GET');
+  if (!cur) return ghStatus('☁ No progress file on GitHub yet');
+  Object.assign(data, JSON.parse(b64d(cur.content))); save(); render();
+  ghStatus('☁ Loaded from GitHub');
+}
+function log(msg) {
+  save();
+  if (!gh) return;
+  pending.push(msg); clearTimeout(timer); timer = setTimeout(ghPush, 3000);
+  ghStatus('☁ Unsaved changes...');
+}
+window.addEventListener('beforeunload', e => { if (pending.length) e.preventDefault(); });
+document.getElementById('ghBtn').onclick = async () => {
+  let clip = '';
+  try { clip = (await navigator.clipboard.readText()).trim(); } catch {}
+  const quick = !gh && clip.startsWith('github_pat_');
+  const repo = quick ? 'soulnote/leetcode-tracker' : prompt('GitHub repo (owner/name):', gh?.repo || 'soulnote/leetcode-tracker');
+  if (!repo) return;
+  const token = quick ? clip : prompt('Fine-grained token (only this repo, Contents: Read and write).\nSaved only in this browser. Leave blank to keep the current one.', '');
+  if (!token && !gh?.token) return;
+  gh = { repo: repo.trim(), path: 'progress.json', token: token ? token.trim() : gh.token };
+  localStorage.setItem(GH_KEY, JSON.stringify(gh));
+  try {
+    if (await ghApi('GET')) await ghPull();
+    else { pending.push('Start contest tracker'); await ghPush(); }
+  } catch (e) { ghStatus('⚠ GitHub: ' + e.message); }
+};
+document.getElementById('ghPullBtn').onclick = () => gh ? ghPull().catch(e => ghStatus('⚠ GitHub: ' + e.message)) : alert('Connect GitHub first');
+if (gh) ghPull().catch(e => ghStatus('⚠ GitHub: ' + e.message));
+
+const QNAME = ['cleared', 'solved', 'solved with help', 'not solved'];
+document.getElementById('rows').addEventListener('click', e => {
+  const t = e.target, n = t.dataset.n; if (!n) return;
+  let msg;
+  if (t.dataset.i !== undefined) { const d = get(n), i = +t.dataset.i; d.q[i] = (d.q[i] + 1) % 4; msg = `WC ${n} Q${i+1}: ${QNAME[d.q[i]]}`; }
+  else if (t.dataset.star !== undefined) { const d = get(n), i = +t.dataset.star; d.star[i] = !d.star[i]; msg = `WC ${n} Q${i+1}: ${d.star[i] ? 'starred' : 'unstarred'}`; }
+  else if ('done' in t.dataset) { get(n).done = t.checked; msg = `WC ${n}: ${t.checked ? 'done' : 'not done'}`; }
+  else return;
+  log(msg); render();
+});
+document.getElementById('rows').addEventListener('change', e => {
+  if (e.target.classList.contains('note')) { get(e.target.dataset.n).note = e.target.value; log(`WC ${e.target.dataset.n}: note updated`); }
+});
+document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-f]').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); filter = b.dataset.f; render();
+});
+document.getElementById('search').oninput = render;
+document.getElementById('order').onchange = render;
+document.getElementById('next').onclick = () => {
+  const c = contests.find(({ n }) => !data[n]?.done); if (!c) return alert('All done! 🎉');
+  if (filter !== 'all') document.querySelector('[data-f=all]').click();
+  document.getElementById('c' + c.n)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+document.getElementById('export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  a.download = `lc-tracker-backup-${new Date().toISOString().slice(0,10)}.json`; a.click();
+};
+document.getElementById('importBtn').onclick = () => document.getElementById('import').click();
+document.getElementById('import').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { Object.assign(data, JSON.parse(await f.text())); log('Restore from backup file'); render(); alert('Restored ✅'); }
+  catch { alert('Bad backup file'); }
+};
+render();
+</script>
+</body>
+</html>
